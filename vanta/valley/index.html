@@ -179,8 +179,11 @@ const A=2048,atlas=document.createElement('canvas');atlas.width=atlas.height=A;
 const g=atlas.getContext('2d',{willReadFrequently:true});
 function setup(){
 const flags={alpha:false,antialias:false,preserveDrawingBuffer:false,depth:true,powerPreference:'high-performance'};
+for(let options of [flags,{alpha:false,antialias:false,depth:true},{}]){
 for(let api of ['webgl2','webgl']){
-try{gl=canvas.getContext(api,flags)}catch{}
+try{gl=canvas.getContext(api,options)}catch{}
+if(gl)break
+}
 if(gl)break
 }
 if(!gl){soft=canvas.getContext('2d',{alpha:false,willReadFrequently:true});pixels=new Uint32Array(g.getImageData(0,0,A,A).data.buffer);return}
@@ -199,7 +202,14 @@ w.xy=vec2(w.x*spin.x-w.y*spin.y,w.y*spin.x+w.x*spin.y)+(w.z-.5)*spin.zw;
 w+=instance.xyz;
 }
 if(instance.w>0.){
-w=vec3(pos.x*spin.x-pos.z*spin.y,pos.y,pos.x*spin.y+pos.z*spin.x)*instance.w+instance.xyz;
+if(spin.w< -1.5){
+float foot=clamp(1.-pos.y,0.,1.);
+float side=sign(pos.x);
+float leg=foot*side;
+w.z+=.30*leg*rig.x;
+w.y+=.18*foot*max(0.,-side*rig.y)-.054*(1.-foot)*abs(rig.x);
+}
+w=vec3(w.x*spin.x-w.z*spin.y,w.y,w.x*spin.y+w.z*spin.x)*instance.w+instance.xyz;
 if(spin.w<0.)w.y+=.006*pos.y*sin(worldTime*2.52+instance.z);
 else w.x+=spin.w*instance.w*pos.y*pos.y*sin(worldTime*1.36+instance.x*.4+instance.z*.27);
 tint*=spin.z;
@@ -462,7 +472,7 @@ g.restore();g.fillStyle='#fff';g.fillRect(2014,736,34,32);
 seed=oldSeed
 }
 function sphereDome(){
-const n=72,m=14,R=1850;
+const n=soft?40:72,m=soft?9:14,R=1850;
 function horizon(u,v){
 let a=(u-.5)*T,b=PI*.5-v*1.81,c=cos(b);
 return [sin(a)*R*c,R*sin(b),cos(a)*R*c]
@@ -485,11 +495,12 @@ for(let j=0;j<m;j++)for(let i=0;i<n;i++){
 point(i,j);point(i+1,j);point(i+1,j+1);point(i,j);point(i+1,j+1);point(i,j+1)
 }
 }
-globe(445,447,1120,232,32,18,.38);
+globe(445,447,1120,232,soft?20:32,soft?12:18,.38);
 globe(-134,514,1289,36,12,8,-.18);
 function orbit(a,r){let u=r*cos(a),v=r*sin(a);return[445+.916*u+.36*v,447+.40*u+.10*v,1120-.37*u+.928*v]}
-for(let i=0;i<88;i++){
-let a=T*i/88,b=T*(i+1)/88;
+const arcs=soft?48:88;
+for(let i=0;i<arcs;i++){
+let a=T*i/arcs,b=T*(i+1)/arcs;
 for(let [r,w,c] of [[303,4,0xb0d7ed],[313,1.9,0xe3f8fc],[320,8,0x8fbad8]]){
 quad(orbit(a,r),orbit(b,r),orbit(b,r+w),orbit(a,r+w),c,[2025,748,2027,750])
 }
@@ -940,6 +951,7 @@ for(let s of chunks.values())s.m=new Float32Array(s.m);
 mesh=[];ship(-10,1,6);landed=new Float32Array(mesh);mesh=null;initFlora();seed=startSeed
 }
 let drawStamp=0,pilotModel,fallsModel;
+const distantWardens=[];
 function prepareStatic(){
 if(!gl)return;
 sunlight();gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -956,6 +968,10 @@ blocks.push(m)
 mesh=[];cascades(true);fallsModel=new Float32Array(mesh);blocks.push(fallsModel);
 mesh=[];actor({x:0,y:0,z:0},true,true);
 pilotModel=new Float32Array(mesh);blocks.push(pilotModel);mesh=null;
+for(let rank=0;rank<2;rank++){
+mesh=[];actor({x:0,y:0,z:0,rank,dir:0,leg:0},false,true);
+const v=distantWardens[rank]=new Float32Array(mesh);mesh=null;blocks.push(v)
+}
 for(const c of chunks.values()){
 let k=floor(c.x/72)*100+floor(c.z/72),b=batches.get(k);
 if(!b){b={parts:[],stamp:0};batches.set(k,b)}
@@ -1504,6 +1520,14 @@ window.addEventListener('gamepaddisconnected',()=>{if(device==='controls'){choos
 
 function actor(b,friend=false,bake=false){
 let a=friend?atan2(p.x-b.x,p.z-b.z):b.dir,c=cos(a),s=sin(a),d=hypot(camX-b.x,camZ-b.z);
+if(gl&&!friend&&!bake&&d>26&&!b.flash&&!b.fire&&distantWardens.length){
+if(boundBuffer!==staticBuffer)attributes(staticBuffer);
+gl.vertexAttrib4f(instLoc,b.x,b.y,b.z,1);
+gl.vertexAttrib4f(spinLoc,c,-s,1,-2);
+gl.uniform3f(rigUniform,sin(b.leg),cos(b.leg),0);
+drawStatic(distantWardens[b.rank?1:0]);
+gl.vertexAttrib4f(instLoc,0,0,0,0);return
+}
 if(friend&&gl&&!bake&&pilotModel){
 if(boundBuffer!==staticBuffer)attributes(staticBuffer);
 gl.vertexAttrib4f(instLoc,b.x,b.y,b.z,1);
@@ -1512,7 +1536,7 @@ drawStatic(pilotModel);
 gl.vertexAttrib4f(instLoc,0,0,0,0);
 return
 }
-if(bake){c=1;s=0;d=0}
+if(bake){c=1;s=0;d=friend?0:40}
 let near=d<(economy?6:13),mid=d<26,n=near?9:mid?6:5;
 let black=0x10151e,rubber=0x242d37,grey=0x485463,alloy=0x8696a7;
 let plate=b.flash>0?white:friend?0xe3e5df:b.rank?0x9c2235:0x495567;
@@ -2167,15 +2191,15 @@ let mist=project(13.5,.42,36.5);
 if(mist&&mist[2]>7&&mist[2]<70&&screenHit(mist,W*.22,H*.3)&&camZ<36&&camX>-8&&camX<30){
 let r=min(H*.16,focal*3.9/mist[2]);
 C.save();C.translate(mist[0],mist[1]);C.scale(1,.52);
-for(let i=0;i<4;i++){
+for(let i=economy?1:0;i<(economy?3:4);i++){
 let x=(i-1.5)*r*.82+r*.14*sin(t*.73+i),y=-r*(.06+.14*sin(i+t*.6));
 fallMist ||= lightDisc(80,[[0,'#e9ffff85'],[.5,'#d8f7ff38'],[1,'#dcefff00']]);
 C.drawImage(fallMist,x-r,y-r,r*2,r*2)
 }
 C.restore()
 }
-if(light&&screenHit(light,H*.86,H*.86)){
-let x=light[0],y=light[1],r=H*.68;
+if(light&&!(soft&&economy)&&screenHit(light,H*.86,H*.86)){
+let x=light[0],y=light[1],r=H*(economy?.41:.68);
 skyBloom ||= lightDisc(256,[[0,'#ffefc4aa'],[.18,'#ffe7b84a'],[.55,'#ffdb9722'],[1,'#ffce8500']]);
 C.drawImage(skyBloom,x-r,y-r,r*2,r*2)
 }
@@ -2204,7 +2228,7 @@ if(cinematic){sceneView();f=focal}else view(p.x,eyeY,p.z,ang,tilt,f);
 let key=soft&&!cinematic?[camX,camY,camZ,ang,tilt,f].map(v=>Math.round(v*10000)).join(',')+'/'+sw+'/'+sh+'/'+lastSceneChange:'';
 const reuse=key&&frameCache?.key===key;reuseLast=!!reuse;
 if(gl){gl.uniform1f(windUniform,clock+(cinematic?.t||0));attributes(staticBuffer);gl.clear(gl.COLOR_BUFFER_BIT)}
-let side=W/(2*f),bound=side+abs(sp)*1.26,range=gl?(economy?151:198):(economy?98:126);
+let side=W/(2*f),vertical=H/(2*f),bound=side+abs(sp)*1.26,range=gl?(economy?151:198):(economy?98:126);
 if(reuse){
 tx.set(frameCache.color);zbuf.set(frameCache.z)
 }else{
@@ -2229,6 +2253,7 @@ if(a.removed||a.type==='wall'||a.type==='cliff')continue;
 let x=a.x-camX,z=a.z-camZ,d=x*sa+z*ca;
 let depth=d*cp+(a.y+a.h*.5-camY)*sp,radius=a.h*.5+(a.size||a.w)+.3;
 if(depth< -radius||abs(x*ca-z*sa)>max(0,depth)*side+radius*(1+side))continue;
+if(abs((a.y+a.h*.5-camY)*cp-d*sp)>max(0,depth)*vertical+radius*(1+vertical))continue;
 if(a.type==='pilot'||a.type==='relay'||a.type==='target'){actors.push(a);continue}
 prop(a,sqrt(x*x+z*z))
 }
@@ -2520,11 +2545,12 @@ $('sound').onclick=()=>{opt.sound=!opt.sound;write('opt',opt);soundIcon();soundS
 $('guide').onclick=()=>controls();$('rangeBtn').onclick=manual;$('options').onclick=settings;$('start').onclick=start;$('close').onclick=back;$('pause').onclick=pauseGame;
 $('full').hidden=!document.fullscreenEnabled;$('full').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen().catch(()=>toast('Fullscreen unavailable'))};
 let slowWindows=0,fastWindows=0,frameHead=0,frameSize=0,frameTotal=0;
-const frameHistory=new Float32Array(1440);
+const frameHistory=new Float32Array(1440),workHistory=new Float32Array(frameHistory.length);
 function resetFrames(){
 count=tally=fps=frameHead=frameSize=frameTotal=slowWindows=fastWindows=0
 }
-function trackFrames(elapsed){
+function trackFrames(elapsed,workMs=0){
+workHistory[frameHead]=workMs;
 count++;tally+=elapsed;
 if(frameSize===frameHistory.length){frameTotal-=frameHistory[frameHead];frameSize--}
 frameHistory[frameHead]=elapsed;frameTotal+=frameHistory[frameHead];frameSize++;
@@ -2543,21 +2569,26 @@ if(prev!==economy)lastSceneChange++
 }
 function frameReport(){
 const device=gl?(gl.drawArraysInstanced?'WebGL 2':'WebGL 1'):'Software';
-let ms=[];
-for(let i=0;i<frameSize;i++)ms.push(1000*frameHistory[(frameHead+frameHistory.length-i-1)%frameHistory.length]);
+let ms=[],work=[];
+for(let i=0;i<frameSize;i++){
+let at=(frameHead+frameHistory.length-i-1)%frameHistory.length;
+ms.push(1000*frameHistory[at]);work.push(workHistory[at])
+}
+work.sort((a,b)=>a-b);
 ms.sort((a,b)=>a-b);
 let reading=frameSize?' · '+Math.round(frameSize/frameTotal)+' FPS over '+frameTotal.toFixed(1)+' s · 95% of frames ≤ '+Math.ceil(ms[ceil(.95*ms.length)-1])+' ms':'';
-return '<p class="note">'+device+' · '+sw+' × '+sh+reading+'</p>'
+let detail=opt.fps&&work.length?'<br>Median game work '+work[floor(work.length*.5)].toFixed(1)+' ms · Frame interval '+Math.round(ms[floor(ms.length*.5)])+' ms':'';
+return '<p class="note">'+device+' · '+sw+' × '+sh+reading+detail+'</p>'
 }
 function frame(now){
 requestAnimationFrame(frame);let elapsed=max(.001,(now-last)*.001);last=now;let dt=min(elapsed,.08);
-gamepad(dt);
+const started=performance.now();gamepad(dt);
 if(!running)return;
 if(cinematic){cinematic.t+=min(elapsed,.25);if(cinematic.t>=cinematic.duration){finishScene();resetFrames()}else{render();return}}
 let n=ceil(dt/.0167);for(let i=0;i<n&&running;i++)simulate(dt/n);
 if(!running)return;
-trackFrames(elapsed);
 render();
+trackFrames(elapsed,performance.now()-started);
 }
 sync();soundIcon();chooseDevice(device);requestAnimationFrame(frame);
 
