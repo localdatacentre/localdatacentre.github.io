@@ -232,7 +232,7 @@ let w=max(2,Math.round(W*s)),h=max(2,Math.round(H*s));
 if(sw===w&&sh===h&&(!soft||rgba))return;
 sw=canvas.width=w;sh=canvas.height=h;
 if(gl)gl.viewport(0,0,sw,sh);
-if(soft){rgba=soft.createImageData(sw,sh);tx=new Uint32Array(rgba.data.buffer);zbuf=new Float32Array(sw*sh)}
+if(soft){heldPose=null;frameCache=null;scenic=null;rgba=soft.createImageData(sw,sh);tx=new Uint32Array(rgba.data.buffer);zbuf=new Float32Array(sw*sh)}
 }
 function view(x,y,z,yaw,pitch,f){
 camX=x;camY=y;camZ=z;ca=cos(yaw);sa=sin(yaw);cp=cos(pitch);sp=sin(pitch);focal=f;F=f*sh/H;
@@ -1622,6 +1622,33 @@ for(let k=n;k<n+24;k+=8)for(let q=5;q<8;q++)data[k+q]=clamp(data[k+q]*occlusion+
 }
 return {data,len,wrist,bolt}
 }
+let heldPose=null;
+function rememberPose(key){
+const spans=[],colors=new Uint32Array(sw*sh);
+let used=0;
+for(let y=0;y<sh;y++){
+let x=0,b=y*sw;
+while(x<sw){
+while(x<sw&&!zbuf[b+x])x++;
+let start=x;
+while(x<sw&&zbuf[b+x])x++;
+if(x===start)break;
+spans.push(b+start,used,x-start);
+colors.set(tx.subarray(b+start,b+x),used);
+used+=x-start
+}
+}
+heldPose={key,spans,colors:colors.slice(0,used),sight,gunEnd,dial}
+}
+function drawPose(){
+let v=heldPose,r=v.spans,c=v.colors;
+for(let k=0;k<r.length;k+=3){
+let j=r[k],n=r[k+1],end=n+r[k+2];
+for(;n<end;n++)tx[j++]=c[n]
+}
+sight=v.sight;gunEnd=v.gunEnd;dial=v.dial
+}
+
 function weapon(){
 let i=p.weapon,t=guns[i],s=1-zoom,u=min(speed/10,1),zFrac=.232*s+.007*zoom;
 let rec=reload>0?sin(PI*reload/t.reload):0,change=swap>0?sin(PI*swap/.34):0,chop=sin(PI*harvest/.36);
@@ -1632,6 +1659,16 @@ let ox=(.405*aspect+.007*bob-lean*.22)*s+rec*.041,oy=(-.205-.004*cos(walk*2)*u+f
 let roll=-.047*s+rec*.86+.14*change+lean*s+chop*.39+force*.041*s,cr=cos(roll),sr=sin(roll);
 let lift=.028*s+force*(.017+.033*s)+rec*.28-change*.36-chop*.57,slideBack=.028*force;
 let rise=oy-rec*.165-change*.17-chop*.11,drift=.211*s*aspect;
+let poseKey='';
+if(soft&&economy&&abs(lean)<.001&&abs(fall)<.001&&hand<.002&&flash<=0&&!reload&&!swap&&!harvest&&(zoom<.001||zoom>.999)){
+if(zoom>.999||speed<.05||sprint>.98||abs(speed-9.85)<.12){
+poseKey=[sw,sh,W,H,i,zoom>.999,sprint>.98].join('/');
+if(heldPose?.key===poseKey){drawPose();return}
+if(zoom<.001){
+ox=.405*aspect;rise=-.205-(sprint>.98?.01:0)
+}
+}
+}
 stream.set(data);idx=data.length;
 for(let n=0;n<idx;n+=8){
 let x=data[n],y=data[n+1],z=data[n+2];
@@ -1649,7 +1686,7 @@ let a=T*(j/7+muzzle),r=(.153+.086*sin(j+clock*161))*flash/.07;
 tri([-.038,-.166,len+.01],[.038,-.146,len+.01],[r*cos(a),-.159+r*sin(a),len+.21],j%2?0xffdc72:white)
 }
 }
-model=null;flush()
+model=null;flush();if(poseKey)rememberPose(poseKey)
 }
 
 
