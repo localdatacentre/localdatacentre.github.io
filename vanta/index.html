@@ -180,14 +180,14 @@ prog=gl.createProgram();
 function shader(type,s){let obj=gl.createShader(type);gl.shaderSource(obj,s);gl.compileShader(obj);if(!gl.getShaderParameter(obj,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(obj));gl.attachShader(prog,obj)}
 shader(gl.VERTEX_SHADER,`attribute vec3 pos,rgb;attribute vec2 uv;
 uniform vec3 eye;uniform vec4 turn;uniform vec2 proj;
-varying highp vec2 coord;varying lowp vec3 tint;
+varying highp vec2 coord;varying lowp vec3 tint;varying mediump float haze;
 void main(){vec3 d=pos-eye;float z=dot(d.xz,turn.yx);
 vec3 p=vec3(d.x*turn.x-d.z*turn.y,d.y*turn.z-z*turn.w,z*turn.z+d.y*turn.w);
 gl_Position=vec4(p.xy*proj,p.z*1.00004-.089,p.z);
-coord=uv/2048.;tint=rgb;}`);
+coord=uv/2048.;tint=rgb;haze = uv.y < 769.0 ? 0.0 : smoothstep(14.0,205.0,length(d))*0.68;}`);
 shader(gl.FRAGMENT_SHADER,`precision mediump float;
-uniform sampler2D tex;varying highp vec2 coord;varying lowp vec3 tint;
-void main(){vec4 col=texture2D(tex,coord);if(col.a<.47)discard;gl_FragColor=vec4(col.rgb*tint,1.);}`);
+uniform sampler2D tex;varying highp vec2 coord;varying lowp vec3 tint;varying mediump float haze;
+void main(){vec4 col=texture2D(tex,coord);if(col.a<.47)discard;gl_FragColor=vec4(mix(col.rgb*tint,vec3(.68,.84,.92),haze),1.);}`);
 gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));
 gl.useProgram(prog);eye=gl.getUniformLocation(prog,'eye');turn=gl.getUniformLocation(prog,'turn');proj=gl.getUniformLocation(prog,'proj');
 buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);
@@ -427,7 +427,7 @@ let r=hypot(x,z),ridge=sin(x*.04+sin(z*.03))*cos(z*.031)*8+cos(x*.073+z*.044)*2.
 let h=3.3+ridge+max(0,sin(z*.051-x*.028))**3*5;
 let river=abs(x-56-26*sin(z*.025));
 h=mix(-2.35,h,smooth(clamp((river-6)/14)));
-h=mix(h,1,smooth(clamp((36-r)/18)));
+h=mix(h,1,smooth(clamp((48-r)/30)));
 for(let i=0;i<3;i++)h=mix(h,[6,3,9][i],smooth(clamp((36-hypot(x-sites[i].x,z-sites[i].z))/19)));
 return mix(h,-7,smooth(clamp((r-193+sin(z*.06)*9)/39)));
 }
@@ -476,32 +476,52 @@ let p=[[-w,-d],[w,-d],[w,d],[-w,d]],a=p.map(([u,v])=>[x+u,y,z+v]),b=p.map(([u,v]
 for(let i=0;i<4;i++){let j=(i+1)%4;quad(b[i],b[j],a[j],a[i],col,uv,[.88,.58,.7,.97][i])}
 quad(...b,col,uv);quad(...a,col,uv,.48)
 }
+function ship(X,Y,Z,bank=0,air=false){
+let c=cos(bank),s=sin(bank),black=0x10161e,titan=0x252f39,steel=0x455164,glass=0x182e40;
+model=(x,y,z)=>[X+c*x-s*y,Y+y*c+x*s,Z+z];
+function body(sections,col){
+let prev;
+for(let [z,w,b,t] of sections){
+let k=(b+t)*.5,v=[[w*.72,t],[w,k+.18],[w*.77,b],[-w*.77,b],[-w,k+.18],[-w*.72,t]].map(([x,y])=>[x,y,z]);
+if(prev)for(let j=0;j<6;j++){let n=(j+1)%6;quad(v[j],prev[j],prev[n],v[n],col,flat,[.92,.62,.4,.57,.78,1][j])}
+for(let j=1;j<5;j++)tri(v[0],v[j],v[j+1],col,.79);
+prev=v
+}
+}
+body([[-7.7,.58,1.65,1.92],[-4.5,1.8,1.16,2.46],[-1,2.21,.87,3.02],[3.7,2.23,1.14,2.83],[5,1.5,1.48,2.47]],titan);
+body([[-5.3,.49,2.36,2.38],[-2.8,1.24,2.49,3.43],[-.85,1.27,2.75,3.76],[1,1.08,2.82,3.21]],glass);
+body([[-2.92,.28,3.41,3.46],[-.87,1.33,3.56,3.83],[1.74,1.26,3.03,3.1]],black);
+for(let m of [-1,1]){
+let A=[m*1.4,2.51,-4.76],B=[m*8.45,2.71,4.31],D=[m*7.8,2.34,6.1],E=[m*1.58,1.85,3.4],F=[m*4.3,2.86,1.24];
+tri(A,B,F,steel);tri(A,F,E,titan);tri(E,F,D,black);tri(F,B,D,titan);tri(A,B,E,black);tri(E,B,D,black);
+tri([m*1.45,2.54,-4.59],[m*7.8,2.72,3.61],[m*4.22,2.9,1.1],0x34424f);
+tri([m*1.44,2.53,-4.61],[m*2.82,2.42,1.2],[m*1.42,2.71,.46],black);
+let k=m*3.49;
+tube(k,1.91,-.6,.84,.72,5.58,black,.34);
+tube(k,1.91,4.47,.89,.78,.65,steel,.29,cargo);
+tube(k,1.91,5.06,.76,.63,.27,black,.31);
+box(k,1.9,5.35,1.02,.24,.024,teal);
+tilted(k,2.61,3.1,.139,2.73,1.58,1.55*m,1.87,black,flat);
+tilted(k+m*1.57,5.32,5,.14,.095,1.51,.046*m,.17,steel,flat);
+for(let j=0;j<5;j++)box(k,2.67,1.07+j*.35,.87,.07,.18,steel);
+box(m*7.79,2.68,4.4,.21,.1,.83,m>0?0xadfaff:0xff5425);
+quad([m*1.54,2.35,-4.87],[m*.48,1.88,-7.72],[m*.48,1.8,-7.72],[m*1.54,2.22,-4.87],0xbeeeff);
+tri([m*.43,2.41,-5.23],[m*.88,3.47,-2.74],[m*.62,3.46,-2.76],0x5a879b);
+banner(k+m*.855,1.63,2.4,3.29,.74,white,[2,1822,638,1958],0,m);
+if(!air){for(let j of [-1,1]){box(m*1.3,.7,j*2.2,.24,1.35,.41,steel);box(m*1.3,.16,j*2.2,.8,.28,1.52,black)}}
+else tri([k-.53,1.8,5.29],[k+.53,1.8,5.29],[k,1.8,9+sin(clock*45)*1.2],0x86ecff)
+}
+if(!air){
+slab(.3,.065,.04,3.7,6.14,0x384858,flare);
+for(let m of [-1,1])slab(m*3.56,.064,2.83,2.75,2.63,0x4a5867,flare)
+}
+box(0,1.73,-7.72,.83,.095,.044,0xbaefff);box(0,1.88,5.05,2.13,.8,.26,black,cargo);
+model=null
+}
 function makeCamp(){
-let x=-9,z=6,y=1,livery=0x252d34;
-for(let t of [-1,1]){
-for(let j of [-1,1]){
-box(x+t*1.8,y+.8,z+j*3,.35,1.5,.44,coal);box(x+t*1.8,y+.2,z+j*3,1,.45,1.8,coal,metal)
-}
-box(x+t*3.4,y+2.53,z-1,3.9,.44,4.6,0xfafaff,metal);
-box(x+t*4.05,y+2.9,z,1.9,1.7,7.7,0xc4d5df,metal);
-box(x+t*4.05,y+2.92,z+3.5,2,1.84,2.8,livery,metal);
-box(x+t*4.05,y+2.92,z+5,1.6,1.42,.45,coal,cargo);
-box(x+t*4.05,y+2.92,z+5.23,1.45,.65,.1,teal);
-box(x+t*4.05,y+3.1,z-3.9,1.5,1.1,.32,coal,cargo);
-tilted(x+t*4,y+3.71,z+2,.23,3.9,1.45,t*1.35,2.3,0xf3f8ff);
-tilted(x+t*5.35,y+7.6,z+4.3,.25,.64,1.48,t*.18,.35,livery)
-}
-part(x,y+1.15,z,5.3,2.65,10,0xecf6fb);
-box(x,y+3.75,z,4.6,.56,8.6,0x5d7487,cargo);
-tilted(x,y+3.76,z+3,2.17,1.5,2.45,0,-1.3,0x26455a);
-box(x,y+3.8,z+5.4,4.45,.15,.22,teal);
-box(x+2.7,y+2.54,z,.23,1.42,6.7,livery,metal);
-banner(x,y+2.05,z-5.025,4.55,1.01,white,[2,1822,638,1958],1,0);
-for(let side of [-1,1]){
-banner(x+side*5.018,y+2.5,z,4.37,.964,white,[2,1822,638,1958],0,side)
-}
-add('wall',x,1,z,2.4,1.14,4.9);
-for(let t of [-1,1])add('wall',x+t*4,y+1.8,z,1,2,4.5);
+let x=-10,z=6,y=1,livery=0x243442;
+add('wall',x,y,z,2.05,3.3,5);add('wall',x,y,z-6,1.03,2.2,1.48);
+for(let t of [-1,1])add('wall',x+t*3.49,y+1,z+2.35,.84,1.65,2.94);
 slab(-7,1.025,5,7.5,7.1,0x889db0,metal);
 cargoBox(-4,1,1,2.5,1.42,1.6,livery);cargoBox(-5.8,1,-.54,2,1,1,0xa3c7ce);
 antenna(-13,1,-2,11,red);
@@ -511,7 +531,7 @@ for(let a=0;a<6;a++)box(x,1.14,-3-a*1.2,.15,.22,.37,0xfeffef);
 }
 add('pilot',-2.35,1,3,.39,1.95,.4);
 for(let i=0;i<3;i++){
-let x=5.6+i*2.3,z=7+i*2;box(x,1.64,z,.13,1.3,.14,coal);box(x,1.13,z,1.2,.22,.93,coal);
+let x=4.8+i*2.8,z=8+i*1.2;box(x,1.64,z,.13,1.3,.14,coal);box(x,1.13,z,1.2,.22,.93,coal);
 add('target',x,2.25,z,.51,1.04,.12)
 }
 }
@@ -565,8 +585,8 @@ terrain=new Float32Array(mesh);
 for(let j=0;j<N;j++)for(let i=0;i<N;i++){
 let x=i*D-RAD,z=j*D-RAD,a=ht(i,j),b=ht(i+1,j),c=ht(i+1,j+1),d=ht(i,j+1),lo=min(a,b,c,d),hi=max(a,b,c,d);
 if(hi<-.05)continue;mesh=chunk(x,z).m;
-let steep=hi-lo>2.6,co=steep?0x768293:hi<1.15&&hypot(x,z)>21?0xeed6ac:hypot(x,z)<13?0xb9bbb0:sin(x*.1)+sin(z*.12)>.7?0x8ac675:0x64a575;
-let l=clamp(.88+(c-a)*.065+rng()*.086,.49,1);
+let steep=hi-lo>2.6,co=steep?0x6a8192:hi<1.15&&hypot(x,z)>21?0xeed6ac:hypot(x,z)<13?0xb9bbb0:sin(x*.1)+sin(z*.12)>.7?0x8ac675:0x559575;
+let l=clamp(.87+(c-a)*.067+rng()*.053,.5,1);
 quad([x,z*0+a,z],[x+D,b,z],[x+D,c,z+D],[x,d,z+D],co,steep?rock:soil,l)
 }
 mesh=chunk(0,0).m;makeCamp();
@@ -585,7 +605,7 @@ add(k,x,y-.2,z,k==='ore'?.85:.31,h,k==='ore'?.85:.31,{id:i,size:h})
 }
 for(let i=0;i<2600;i++){
 let x=rng()*414-207,z=rng()*414-207,y=ground(x,z);
-if(y<.3||zones.some(s=>hypot(x-s.x,z-s.z)<12))continue;
+if(y<.3||zones.some(s=>hypot(x-s.x,z-s.z)<(s===camp?8:12)))continue;
 let a={type:'grass',x,y:y-.19,z,size:rng()*2+.8,h:rng()+.67};chunk(x,z).props.push(a)
 }
 for(let i=0;i<94;i++){
@@ -840,7 +860,7 @@ if(a.type==='relay'){
 if(p.online.includes(a.id)){say(a.name||'Relay online');return}
 let n=bots.filter(b=>b.site===a.id&&b.hp>0).length;
 if(n){say('Clear '+n+' wardens to unlock this relay');return}
-p.online.push(a.id);waypoint=null;crack();say(p.online.length===3?'Signal restored • Return to VANTA':'Relay online  •  '+p.online.length+' / 3',4);
+p.online.push(a.id);waypoint=null;crack();beginScene("relay",a.id);say(p.online.length===3?'Signal restored • Return to VANTA':'Relay online  •  '+p.online.length+' / 3',4);
 }else{
 beep(830,80,.17,.26,'noise');beep(164,70,.14,.21,'triangle');
 if(a.type==='cache'){p.ore+=4;p.fruit++;a.t=0;a.removed=true;say('+4 Alloy   +1 Sunfruit')}
@@ -1030,7 +1050,7 @@ pressed.delete(id)
 }
 function mouseLock(){if(!mobile&&device==='keyboard')try{hud.requestPointerLock?.()?.catch(()=>{})}catch{}}
 hud.onpointerdown=e=>{
-if(!running)return;e.preventDefault();
+if(!running)return;e.preventDefault();if(cinematic){finishScene();return}
 if(e.pointerType!=='mouse'){touchInput(e);return}
 chooseDevice('keyboard');mouseLock();
 if(e.button===2)ads=true;
@@ -1038,7 +1058,7 @@ if(e.button===0){mouseFire=true;tapFire=true}
 };
 hud.onpointermove=e=>{if(running&&e.pointerType!=='mouse')touchInput(e)};
 window.addEventListener('mousemove',e=>{
-if(running&&!mobile&&(document.pointerLockElement===hud||e.buttons&&e.target===hud)){
+if(running&&!cinematic&&!mobile&&(document.pointerLockElement===hud||e.buttons&&e.target===hud)){
 if(abs(e.movementX)+abs(e.movementY)<1000)aim(e.movementX*.00232,e.movementY*.00232,'keyboard')
 }
 });
@@ -1049,6 +1069,7 @@ else touchInput(e)
 hud.onwheel=e=>{if(running&&swap<=0)equip()};window.oncontextmenu=e=>e.preventDefault();
 window.addEventListener('keydown',e=>{
 if(!running){if(e.code==='Escape')back();return}
+if(cinematic){e.preventDefault();if(!e.repeat)finishScene();return}
 if(e.ctrlKey||e.metaKey)return;
 e.preventDefault();if(e.repeat)return;chooseDevice('keyboard');keys[e.code]=true;
 switch(e.code){
@@ -1078,6 +1099,7 @@ if(b.some(Boolean)||abs(sx)+abs(sy)+abs(ax)+abs(ay)>.08){
 if(device!=='controls')chooseDevice('controls')
 }
 if(running){
+if(cinematic){if(down(0)||down(9))finishScene();padPrev=b;return}
 padX=sx;padY=-sy;padFire=!!b[7];padADS=!!b[6];
 if(ax||ay)aim(ax*abs(ax)**.55*dt*4.15,ay*abs(ay)**.55*dt*3.03,'controls');
 if(down(0)||down(4))jump();if(down(1))doSlide();if(down(2)){if(hot)interact();else reloadGun()}
@@ -1098,6 +1120,7 @@ window.addEventListener('gamepaddisconnected',()=>{if(device==='controls'){choos
 function actor(b,friend=false){
 let a=friend?atan2(p.x-b.x,p.z-b.z):b.dir,c=cos(a),s=sin(a),d=hypot(camX-b.x,camZ-b.z),near=d<16,mid=d<34;
 let k=friend?0:b.leg,f=sin(k),g=friend?0:cos(k),idle=sin(clock*2.5+b.x),rise=friend?idle*.009:-.04*abs(f),lean=friend?.008*idle:.054,hip=1.01+rise;
+slab(b.x+.085,b.y+(friend?.048:.036),b.z+.048,.62,.44,0x3c4653,flare);
 let dark=0x121922,joint=0x2a3340,steel=0x576278,edge=0x8594ac;
 let armor=friend?0xf3f7fc:b.flash>0?white:b.rank?0x5d4657:0x414555;
 let trim=friend?0x93adc3:b.flash>0?0xcffaff:0xd42136,light=friend?0x88e4ff:0xff5945;
@@ -1169,8 +1192,13 @@ plate(dark,hx,hy-.066,hz,hy+.088,.117,.117);
 plate(armor,hx,hy+.035,hz+.017,hy+.159,.117,.124,.176,.168,hz);
 plate(0x0a1828,hx,hy+.125,hz+.015,hy+.255,.174,.181,.19,.191);
 plate(armor,hx,hy+.243,hz,hy+.324,.198,.207,.168,.165);
-plate(armor,hx,hy+.324,hz,hy+.376,.168,.165,.098,.113);
-box(hx,hy+.188,hz+.21,.214,.022,.008,light);
+plate(armor,hx,hy+.324,hz,hy+.371,.177,.171,.148,.134);
+plate(armor,hx,hy+.243,hz+.039,hy+.295,.208,.216,.199,.186,hz+.023);
+for(let m of [-1,1]){
+shell(armor,hx+m*.098,hy+.051,hz+.119,hx+m*.158,hy+.152,hz+.107,.038,.069,.048,.083);
+box(hx+m*.135,hy+.331,hz+.08,.024,.026,.14,joint)
+}
+box(hx,hy+.188,hz+.211,.22,.013,.008,light);
 if(near){
 box(hx,hy+.222,hz+.207,.182,.013,.009,0x61728a);
 box(hx,hy+.094,hz+.163,.125,.062,.036,dark,cargo);
@@ -1285,30 +1313,87 @@ tri([-.044,-.17,len+.01],[.044,-.127,len+.01],[r*cos(a),-.155+r*sin(a),len+.21],
 }
 model=null;flush();
 }
+let cinematic=null;
+function beginScene(type,station=-1){
+resetInput();cinematic={type,station,t:0,duration:type==='entry'?8.2:type==='relay'?3.35:5.75};
+$('pause').hidden=true;
+beep(type==='entry'?106:360,47,1.58,.24,'triangle');
+beep(320,1800,.58,.19,'noise')
+}
+function finishScene(){
+if(!cinematic)return;
+if(cinematic.type==='entry')p.arrived=true;
+cinematic=null;resetInput();$('pause').hidden=false;last=performance.now();save()
+}
+function sceneView(){
+let {type,t,duration,station}=cinematic,r=t/duration;
+let look=(x,y,z,u,v,w,f=.83)=>view(x,y,z,atan2(u-x,w-z),atan2(v-y,hypot(u-x,w-z)),min(H*f,W*.67));
+if(type==='entry'&&t<4.5){
+let s=t/4.5,x=-10+55*(1-s)**2,y=1+60*(1-s**1.9),z=6+130*(1-s);
+cinematic.fly=[x,y,z,.44*sin(s*T-.3)*(1-s),true];
+if(t<2.45)look(x-16+s*20,y+6+s*6,z+20,x,y+2,z-2,1.22);
+else look(x+18-s*6,y+4+(1-s)*4,z-16,x,y+1.58,z,1.06);
+if(t>3.7&&!cinematic.boom){cinematic.boom=true;beep(650,70,.63,.62,'noise');beep(124,30,.61,.44,'triangle')}
+}else if(type==='relay'){
+let a=sites[station],v=r*.95-.74;
+look(a.x+sin(v)*16,a.y+2+r*5,a.z-cos(v)*16,a.x,a.y+4+r*4,a.z,.85)
+}else if(type==='entry'){
+cinematic.fly=null;let v=(t-4.5)/3.7;
+look(3-v*6,6.75-v*3.32,-9+v*2.9,-9+v,3.03,5.4,.98)
+}else{
+let a=1.12-.86*r;look(-10+sin(a)*(17+r*18),5+23*r,6-cos(a)*(17+r*18),-10,3+r*15,6,.98)
+}
+}
+function captions(){
+let {type,t,duration,station}=cinematic,h=H*.092;
+rect(0,0,W,h,'#070b0e');rect(0,H-h,W,h,'#070b0e');
+let entry=type==='entry',name=entry?(t<4.5?'VEYRA IX':'VANTA'):(type==='relay'?sites[station].name.toUpperCase():'TRANSMISSION SENT');
+let sub=entry?(t<4.5?'ILYRA   /   Both drives are gone. Brace for impact.':'ILYRA   /   We’re down. Can you hear me?'):type==='relay'?'Relay online     '+p.online.length+' / 3':p.choice.includes('Rescue')?'VANTA   /   Distress signal received.':'VANTA   /   Colony beacon active.';
+let fs=clamp(W*.016,11,21);
+C.save();C.shadowColor='#091a24';C.shadowBlur=7;text(name,safe.l+W*.055,H-h-34,clamp(W*.033,19,44),paper,'left','900');C.restore();
+text(sub,W/2,H-h*.5,min(fs,W/(sub.length*.58)),paper);
+text(device==='touch'?'TAP TO SKIP':device==='controls'?'A   SKIP':'SKIP   SPACE',W-safe.r-24,h*.52,11,paper,'right');
+C.globalAlpha=clamp(max(1-t*3,1-(duration-t)*2.8));rect(0,0,W,H,'#02070e');C.globalAlpha=1;
+if(entry&&abs(t-4.5)<.44){C.globalAlpha=1-abs(t-4.5)/.44;rect(0,0,W,H,'#f6fbff');C.globalAlpha=1}
+}
+function atmosphere(){
+let light=project(camX+420,camY+83,camZ+600);
+if(light){
+let g=C.createRadialGradient(light[0],light[1],0,light[0],light[1],H*.62);g.addColorStop(0,'#fff2c642');g.addColorStop(1,'#fdd78600');rect(0,0,W,H,g)
+}
+for(let i=0;i<29;i++){
+let a=clock*.26+i*4.7,x=camX+sin(a*.19+i*1.43)*11,z=camZ+cos(i*2.3+a*.06)*9,y=ground(x,z)+1.22+sin(a*1.5)*.7+(i%6)*.37,q=project(x,y,z);
+if(q&&q[2]>2)circle(q[0],q[1],min(1.85,8/q[2]),i%3?'#ffffd39b':'#77fbffd4')
+}
+}
+
 function render(){
 let f=max(.68*H,min(.83*H,.48*W))*(1+zoom*(guns[p.weapon].ads-1))*(1-.025*clamp(speed/12)-sprint*.045);
 let ang=yaw+shake*.13*sin(clock*110),tilt=pitch+kick;
-view(p.x,eyeY,p.z,ang,tilt,f);
+if(cinematic){sceneView();f=focal}else view(p.x,eyeY,p.z,ang,tilt,f);
 if(gl){attributes(staticBuffer);gl.clear(gl.COLOR_BUFFER_BIT)}else tx.fill(0xffccad75);
 let side=W/(2*f),bound=side+abs(sp)*1.3,range=gl?270:201;
 for(let c of chunks.values()){
-let dx=c.x-p.x,dz=c.z-p.z,q=sa*dx+ca*dz,r=dx*dx+dz*dz;
+let dx=c.x-camX,dz=c.z-camZ,q=sa*dx+ca*dz,r=dx*dx+dz*dz;
 if(r>range*range||q< -38-abs(sp)*75||abs(dx*ca-dz*sa)>max(0,q)*bound+50)continue;
+if(gl&&idx>stream.length-76000){flush();attributes(staticBuffer)}
 drawStatic(c.m);
 for(let a of c.props){
 if(a.removed||a.type==='wall'||a.type==='cliff')continue;
-let x=a.x-p.x,z=a.z-p.z,d=x*sa+z*ca;
+let x=a.x-camX,z=a.z-camZ,d=x*sa+z*ca;
 if(d<-8||abs(x*ca-z*sa)>max(0,d)*bound+12)continue;
 prop(a,sqrt(x*x+z*z))
 }
 }
+if(cinematic?.fly)ship(...cinematic.fly);else if(hypot(camX+10,camZ-6)<126)ship(-10,1,6);
+if(cinematic?.type==='ending')box(-10,55,6,.21,104,.21,teal);
 for(let b of bots)if(b.hp>0&&distance(b)<85&&project(b.x,b.y+1,b.z))actor(b);
 for(let a of drops)box(a.x,a.y+.45+sin(clock*4)*.1,a.z,.64,.4,.5,0xffaf51,cargo);
 for(let s of sparks)box(s.x,s.y,s.z,.044,s.t*.28,.044,s.c);
 flush();if(gl)attributes(staticBuffer);drawStatic(terrain);
 if(gl)gl.uniform3f(eye,0,0,0);
 let oldEye=[camX,camY,camZ];camX=camY=camZ=0;drawStatic(skyMesh);[camX,camY,camZ]=oldEye;
-ctx.clearRect(0,0,W,H);worldFx();
+ctx.clearRect(0,0,W,H);atmosphere();if(cinematic){if(soft)soft.putImageData(rgba,0,0);captions();return}worldFx();
 view(0,0,0,0,0,H*.85);weapon();if(soft)soft.putImageData(rgba,0,0);
 drawHud();
 }
@@ -1491,10 +1576,11 @@ if(!ready){
 try{atlasArt();setup();makeWorld();targets.push(...things.filter(t=>t.type==='target'));prepareStatic();resize();restore();ready=true;levelRise=3}
 catch(e){toast('Could not start • '+e.message);return}
 }
-resume()
+resume();if(!p.arrived)beginScene("entry")
 }
 function pauseGame(){
-save();panel('pause','Paused','',[['Resume',resume,true],['Pack & crafting',pack],['Map',mapView],['Controls',controls],['Settings',settings],['Save & exit',home]])
+if(cinematic)finishScene();
+save();panel('pause','Paused','',[['Resume',resume,true],['Pack & crafting',pack],['Map',mapView],['Controls',controls],['Settings',settings],['Replay arrival',()=>{resume();beginScene('entry')}],['Save & exit',home]])
 }
 function deathScreen(){
 let spawn=a=>{p.health=100;p.food=max(55,p.food);p.shield=p.armor;p.x=a.x;p.z=a.z-1.5;pitch=yaw=0;levelRise=5;deadTime=0;y=floorY(p.x,p.z);eyeY=y+1.64;vy=vx=vz=0;save();resume()};
@@ -1504,7 +1590,7 @@ panel('dead','Suit offline','<p>'+deathKiller+' • Your gear is safe.</p>',[...
 function dialogue(){
 if(p.choice){panel('talk','Ilyra','<p>'+(p.choice.includes("Rescue")?"“The rescue crew picked up our signal. Keep exploring while we wait.”":"“Our beacon is online. This is the start of a new colony.”")+'</p>',[['Keep exploring',resume,true]],'VANTA • Pilot');return}
 let done=p.online.length===3;
-function answer(s){p.story=1;waypoint=null;if(done)p.choice=s;save();resume();say(s,4)}
+function answer(s){p.story=1;waypoint=null;if(done)p.choice=s;save();resume();if(done)beginScene("ending");say(s,4)}
 panel('talk','Ilyra','<p style="line-height:1.5">'+(done?'“VANTA is transmitting again. I have enough power to send one message. Do we call for rescue or mark this place for the next crew?”':'“VANTA lost both engines over the forest. I got us down, but the ship’s transmitter is dead. Clear the wardens from all three relays and switch them on. I can send our distress call through their network.”')+'</p>',done?[['Call for extraction',()=>answer('VANTA distress signal sent • Rescue requested'),true],['Found a colony',()=>answer('Colony beacon active • Veyra IX')]]:[['Track the relays',()=>answer('Relay signal acquired'),true],['Explore on my own',()=>{p.story=1;save();resume()}]],'VANTA • Pilot')
 }
 function pack(){
@@ -1562,12 +1648,13 @@ function frame(now){
 requestAnimationFrame(frame);let elapsed=max(.001,(now-last)*.001);last=now;let dt=min(elapsed,.08);
 gamepad(dt);
 if(!running)return;
+if(cinematic){cinematic.t+=min(elapsed,.25);if(cinematic.t>=cinematic.duration)finishScene();else{render();return}}
 let n=ceil(dt/.0167);for(let i=0;i<n&&running;i++)simulate(dt/n);
 if(!running)return;
 render();count++;tally+=elapsed;
 if(tally>.81){fps=count/tally;count=tally=0;let old=scale;
 if(fps<48)scale=max(.62,scale-.1);else if(fps>57&&scale<1)scale=min(1,scale+.04);
-if(old!==scale)resolution()
+if(old!==scale){resolution();render()}
 }
 }
 sync();soundIcon();chooseDevice(device);requestAnimationFrame(frame);
